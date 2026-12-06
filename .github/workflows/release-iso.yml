@@ -1,9 +1,14 @@
 on:
   push:
-    paths:
-      - 'boot_menu.yml'
-      - '.github/workflows/release-iso.yml'
+    branches: [main]
+    paths: ['.github/workflows/release-iso.yml']
   workflow_dispatch:
+    inputs:
+      imageTag:
+        required: true
+        type: string
+        default: latest
+        description: The tag of the container image to bundle in the ISO
 
 name: release-iso
 jobs:
@@ -12,31 +17,39 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    container: 
-      image: fedora:39
-      options: --privileged
+    env:
+      # Match OS_VERSION in the Containerfile.
+      FEDORA_VERSION: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Generate ISO  
-        uses: ublue-os/isogenerator@v2.3.1
-        id: isogenerator
         with:
-          image-name: ${{ github.event.repository.name }}
-          installer-repo: releases
-          installer-major-version: 39
-          boot-menu-path: boot_menu.yml
-      # Too big for a GitHub release asset (2 GiB cap). Fixed keys, so a release replaces the last
-      # one. The checksum names the file, so it's rewritten to match the key.
+          persist-credentials: false
+
+      # Archived upstream (2026-10), but its tagged action and container image still resolve.
+      - name: Build ISO
+        uses: jasonn3/build-container-installer@bed71f841c250650a70f1ed8315ba92da1591ba6 # v1.5.0
+        id: build
+        with:
+          arch: x86_64
+          image_name: ${{ github.event.repository.name }}
+          image_repo: ghcr.io/${{ github.repository_owner }}
+          image_tag: ${{ inputs.imageTag || 'latest' }}
+          version: ${{ env.FEDORA_VERSION }}
+          variant: ${{ github.event.repository.name }}
+          # Also names the file in its -CHECKSUM, so `sha256sum -c` matches the download.
+          iso_name: sediment.iso
+
+      # Too big for a GitHub release asset (2 GiB cap). Fixed keys, so a release replaces the last.
       - name: Upload ISO
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.SCW_SEDIMENT_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SEDIMENT_SECRET_KEY }}
           AWS_DEFAULT_REGION: fr-par
-          ISO: ${{ steps.isogenerator.outputs.iso-path }}
-          SUM: ${{ steps.isogenerator.outputs.sha256sum-path }}
+          # AWS CLI >= 2.23 adds checksums S3-compatible stores like Scaleway may reject.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          DIR: ${{ steps.build.outputs.iso_path }}
         run: |
-          dnf install -y awscli2
-          awk '{print $1 "  sediment.iso"}' "$SUM" > sediment.iso-CHECKSUM
-          s3() { aws s3 cp --endpoint-url https://s3.fr-par.scw.cloud "$1" "s3://sediment-downloads/downloads/$2"; }
-          s3 "$ISO" sediment.iso
-          s3 sediment.iso-CHECKSUM sediment.iso-CHECKSUM
+          for f in sediment.iso sediment.iso-CHECKSUM; do
+            aws s3 cp --endpoint-url https://s3.fr-par.scw.cloud "$DIR/$f" "s3://sediment-downloads/downloads/$f"
+          done
