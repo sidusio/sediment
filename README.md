@@ -9,7 +9,7 @@ Sediment is an immutable desktop OS built with [rpm-ostree](https://coreos.githu
 To get started you can either:
 
 ### Create a new system using the ISO
-No further explanation needed I hope.
+Download the [latest ISO](https://sediment-downloads.s3.fr-par.scw.cloud/downloads/sediment.iso) ([checksum](https://sediment-downloads.s3.fr-par.scw.cloud/downloads/sediment.iso-CHECKSUM)) and boot from it.
 
 ### Rebase onto this image from another installation
 - First rebase to the unsigned image, to get the proper signing keys and policies installed:

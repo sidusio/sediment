@@ -11,7 +11,7 @@ jobs:
     name: Generate and Release ISOs
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     container: 
       image: fedora:39
       options: --privileged
@@ -25,23 +25,18 @@ jobs:
           installer-repo: releases
           installer-major-version: 39
           boot-menu-path: boot_menu.yml
-      - name: install github CLI
-        run: |
-          sudo dnf install 'dnf-command(config-manager)' -y
-          sudo dnf config-manager --add-repo https://cli.github.com/packages/rpm/gh-cli.repo
-          sudo dnf install gh -y
+      # Too big for a GitHub release asset (2 GiB cap). Fixed keys, so a release replaces the last
+      # one. The checksum names the file, so it's rewritten to match the key.
       - name: Upload ISO
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SCW_SEDIMENT_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SEDIMENT_SECRET_KEY }}
+          AWS_DEFAULT_REGION: fr-par
+          ISO: ${{ steps.isogenerator.outputs.iso-path }}
+          SUM: ${{ steps.isogenerator.outputs.sha256sum-path }}
         run: |
-          if gh release list -R ${{ github.repository_owner }}/${{ github.event.repository.name }} | grep "auto-iso"; then
-            gh release view auto-iso -R ${{ github.repository_owner }}/${{ github.event.repository.name }} --json assets -q .assets[].name | xargs -L 1 gh release delete-asset auto-iso -R ${{ github.repository_owner }}/${{ github.event.repository.name }}
-            gh release upload auto-iso ${{ steps.isogenerator.outputs.iso-path }} -R ${{ github.repository_owner }}/${{ github.event.repository.name }} --clobber
-          else
-            gh release create auto-iso ${{ steps.isogenerator.outputs.iso-path }} -t ISO -n "This is an automatically generated ISO release." -R ${{ github.repository_owner }}/${{ github.event.repository.name }}
-          fi
-      - name: Upload SHA256SUM
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run:
-          gh release upload auto-iso ${{ steps.isogenerator.outputs.sha256sum-path }} -R ${{ github.repository_owner }}/${{ github.event.repository.name }} --clobber
+          dnf install -y awscli2
+          awk '{print $1 "  sediment.iso"}' "$SUM" > sediment.iso-CHECKSUM
+          s3() { aws s3 cp --endpoint-url https://s3.fr-par.scw.cloud "$1" "s3://sediment-downloads/downloads/$2"; }
+          s3 "$ISO" sediment.iso
+          s3 sediment.iso-CHECKSUM sediment.iso-CHECKSUM
