@@ -37,7 +37,7 @@ RUN dnf install -y \
   wf-recorder
 
 # DankMaterial Shell
-RUN yes | dnf copr enable avengemedia/dms && \
+RUN dnf copr enable -y avengemedia/dms && \
   dnf install -y dms && \
   systemctl --global enable dms.service && \
   dnf remove -y \
